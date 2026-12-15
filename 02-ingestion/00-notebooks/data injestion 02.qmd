@@ -1,0 +1,155 @@
+---
+title: "Data injestion 02 libraries"
+author: "Z Griffin"
+format: html
+editor: visual
+---
+
+```{r warning = FALSE, message = FALSE}
+
+library(tidyverse)
+library(readxl)
+
+```
+
+```{r warning = FALSE, message = FALSE}
+setwd("~/Schol Stuff/Montgomery College 2025/Data 205 Capstone/Data205FinalProject/raw data")
+
+mcplcount = read_csv("library_physical_usage_counts.csv")
+
+juvcount = read_xlsx("Juvenile_Materials_20261020.xlsx")
+
+libserv = read_csv('Library_Services.csv')
+```
+
+```{r}
+colnames(mcplcount)
+```
+
+Convert to long
+
+```{r}
+mcpllong <- mcplcount |>
+  pivot_longer(
+    cols = c(`Aspen Hill`, `Brigadier General Charles E. McGee`, `Chevy Chase`, `Connie Morella`, `Correctional Facility`, Damascus, Davis, Gaithersburg, Germantown, `Kensington Park`, `Little Falls`, Longbranch, `Maggie Nightingale`, `Marilyn J. Praisner`, Noyes, Olney, Potomac, `Quince Orchard`, `Rockville Memorial`, `Twinbrook`, Wheaton, `White Oak`, `E-content`),
+    names_to = "Branch",
+    values_to = "materials") |>
+  mutate(county ="Mountgomery") # for joining in tableau
+```
+
+```{r}
+colnames(juvcount)
+```
+
+```{r}
+juvlong <- juvcount |>
+  pivot_longer(
+    cols = c(`Aspen Hill`, `Chevy Case`,  Damascus, Davis, Gaithersburg, Germantown, `Kensington Park`, `Little Falls`, `Long Branch`, `Connie Morella`, `Maggie Nightingale`, `Noyes Library for Children`, Olney, Potomac, `Marilyn J. Praisner`, `Quince Orchard`, Rockville, `Brigadier General Charles E. McGee (Silver Spring)`,`Twinbrook`, Wheaton, `White Oak`, Total),
+    names_to = "Branch",
+    values_to = "materials"
+  ) |>
+  filter(Branch != "Total") |> # remove Total as it's not a Branch
+  mutate(county ="Montgomery") # for joining in tableau
+
+```
+
+Make fiscal year numeric
+
+```{r}
+juvlong$`Fiscal Year` <-as.numeric(gsub("FY", "20", juvlong$`Fiscal Year`))
+```
+
+Simplify library services: just need location
+
+```{r}
+libgeo <- libserv |>
+  select('Branch', 'City', 'Zip', 'Latitude', 'Longitude' ) 
+```
+
+Match branch names between total materials, juv materials, and Libgeo: consistency and errors between data sets, Note that running this chunk multiple times *will* cause problems.
+
+```{r}
+mcpllong$Branch <- gsub("Longbranch", "Long Branch", mcpllong$Branch)
+mcpllong$Branch <- gsub("Marilyn J. Praisner", "Marilyn Praisner", mcpllong$Branch)
+mcpllong$Branch <- gsub("Brigadier General Charles E. McGee", "Brig Gen Charles McGee (Silver Spring)", mcpllong$Branch)
+
+juvlong$Branch <- gsub("Brigadier General Charles E. McGee", "Brig Gen Charles McGee", juvlong$Branch)
+
+juvlong$Branch <- gsub("Noyes Library for Children", "Noyes", juvlong$Branch)
+juvlong$Branch <- gsub("Marilyn J. Praisner","Marilyn Praisner", juvlong$Branch )
+juvlong$Branch <- gsub("Rockville", "Rockville Memorial", juvlong$Branch)
+juvlong$Branch <- gsub("Chevy Case", "Chevy Chase", juvlong$Branch) # spelling error
+
+libgeo$Branch <- gsub("Rockville", "Rockville Memorial", libgeo$Branch)
+libgeo$Branch <- gsub("Silver Spring", "Brig Gen Charles McGee (Silver Spring)", libgeo$Branch)
+```
+
+Get the Year totals for total materials
+
+```{r message = FALSE}
+#note that 2021 is only Q4 and '25 is only through Q3
+mcpl_calyear <- mcpllong |>
+  filter(!Branch %in% c("Correctional Facility", "E-content")) |> # remove correctional facility and E-content
+  mutate(year = str_sub(`CY-Quarter`, 1, 4))|> # Google provided "str_sub"
+  group_by(Branch, year) |>
+  summarize(tot_mat = sum(materials, na.rm =TRUE)) 
+  
+
+# do e-materials separately. They dominate otherwise and mess up scaling (And there's no physical location, but it's interesting)
+
+e_matCal <- mcpllong |>
+  filter(Branch == "E-content") |>
+  mutate(year = str_sub(`CY-Quarter`, 1, 4))|>
+  group_by(Branch, year) |>
+  summarize(tot_mat = sum(materials, na.rm =TRUE)) 
+
+```
+
+Convert to fiscal years to match Juvenile data. Recall that there is only one quarter for FY 26, and only three quarters for FY 22
+
+
+```{r warning = FALSE, message = FALSE}
+library(lubridate)
+# Asked Gemini for syntax 
+fiscal <- mcpllong |>
+  filter(!Branch %in% c("Correctional Facility", "E-content")) |>
+  mutate(fiscal_year= floor(quarter(yq(`CY-Quarter`), type = "year.quarter", fiscal_start = 7))
+  ) |>
+  group_by(Branch, fiscal_year) |>
+  summarize(tot_mat = sum(materials, na.rm =TRUE))
+
+emat_fiscal <- mcpllong |>
+  filter(Branch =="E-content") |>
+  mutate(fiscal_year= floor(quarter(yq(`CY-Quarter`), type = "year.quarter", fiscal_start = 7))
+  ) |>
+  group_by(Branch, fiscal_year) |>
+  summarize(tot_mat = sum(materials, na.rm =TRUE))
+
+```
+
+Join count dfs to libgeo (not ematerials)
+
+```{r}
+mcplcalyear_geocounts <- left_join(mcpl_calyear, libgeo, by = "Branch") #probably don't need locations for this one but just in case
+
+fiscalyear_geocounts <- left_join(fiscal, libgeo, by = "Branch")
+
+juvenile_geocounts <- left_join(juvlong, libgeo, by = "Branch") # Juvcount is only in fiscal years
+
+```
+
+Save to csv
+
+```{r}
+setwd("~/Schol Stuff/Montgomery College 2025/Data 205 Capstone/Data205FinalProject/processed data")
+
+write_csv(mcplcalyear_geocounts, "mcplcalyear_geocounts.csv")
+
+write_csv(fiscalyear_geocounts, "mcplfiscalyear_geocounts.csv")
+
+write_csv(juvenile_geocounts, "juvenile_geocounts.csv")
+
+write_csv(e_matCal, "ematerials_calyear.csv") #probably don't need this but just in case
+
+write_csv(emat_fiscal, "ematerials_fiscal.csv")
+```

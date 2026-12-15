@@ -1,0 +1,207 @@
+---
+title: "Data injestion"
+author: "Z Griffin"
+format: html
+editor: visual
+---
+
+## Load libraries
+
+```{r message= FALSE, warning=FALSE}
+library(tidyverse)
+library(readxl)
+library(sf)
+
+```
+
+Load MCAP ELA and FARMS Data
+
+```{r message=FALSE, warning = FALSE}
+setwd("~/Schol Stuff/Montgomery College 2025/Data 205 Capstone/Data205FinalProject/raw data")
+
+ela26 = read_xlsx("2026-MCAP-ELA-Administrative-Data-Report-Card.xlsx", sheet = 1)
+
+ela22 = read_xlsx("2022 MCAP ELA Administrative Data Report Card.xlsx", sheet = 1)
+
+farms26 = read_csv("SY26-Statewide-Detail-by-Agency(HeaderRemoved).csv")
+
+farms22 = read_csv("FARMS_MS_20212022.csv")
+
+```
+
+Load Shape file
+
+```{r, message = FALSE, warning = FALSE}
+library(sf)
+setwd("~/Schol Stuff/Montgomery College 2025/Data 205 Capstone/Data205FinalProject/raw data/MS areas 2425")
+
+MS_shapes <- st_read("MS.shp")
+
+```
+
+Filter for just Montgomery County Middle schools in the text scores and 2026 FARMS data. ('22 Farms is already only the 40 MS) Match capitalization on '26 FARMS to other data sets. Make the total columns distinct and match the other dataset.
+
+```{r}
+moco26 <- ela26 |>
+  filter(`LEA Name` == "Montgomery") |>
+  filter(grepl("Middle", `School Name`))
+
+moco22 <- ela22 |>
+  filter(`LEA Name` == "Montgomery") |>
+  filter(grepl("Middle", `School Name`))
+
+farmsMC26 <- farms26 |>
+  select(-c(`Agency#`, `Agency Name`, `Site Type`, `Site No.`, `Med-Red`, `Total with
+Med-Red`)) |> # remove extraneous columns 
+  filter(County == "MONTGOMERY") |>
+  filter(grepl("MIDDLE", `Site Name`)) |>
+  rename(Total_enroll = Total...13)  |>
+  rename(Total_cert = Total...17)
+
+farms22b <-farms22 |>
+  rename(Total_enroll = Total...9) |>
+  rename(Total_cert = Total...13)
+
+# match capitalization
+farmsMC26$`Site Name` <-str_to_title(farmsMC26$`Site Name`)
+farmsMC26$`Site Address` <-str_to_title(farmsMC26$`Site Address`)
+farmsMC26$`Site City`<- str_to_title(farmsMC26$`Site City`)
+farmsMC26$County <- str_to_title(farmsMC26$County)
+```
+
+remove % signs, make actually numeric in '26 farms data
+
+```{r}
+farmsMC26$`F&R/Total`<-gsub("%", "", farmsMC26$`F&R/Total`)
+farmsMC26$ISP <-gsub("%", "", farmsMC26$ISP)
+farmsMC26$`CEP School %`<-gsub("%", "", farmsMC26$`CEP School %`)
+
+farmsMC26$`F&R/Total` <- as.numeric(farmsMC26$`F&R/Total`)
+farmsMC26$ISP <- as.numeric(farmsMC26$ISP)
+farmsMC26$`CEP School %` <-as.numeric(farmsMC26$`CEP School %`)
+```
+
+Add a Year column to Farms data Add 'Short name' column to '26 farms data to match '22 and Shape files. Rename Free and Reduce percentage column to match between years.
+
+```{r}
+
+farms22_y <- farms22b |>
+  mutate(Year = 2022) |>
+  rename(CEP = "CEP School") |>
+  rename(FR_perc =`F&R Total %`)
+
+
+farms26_y <- farmsMC26 |>
+  mutate(ShortName = `Site Name`) |>
+  mutate(Year = 2026) |>
+  rename(FR_perc = `F&R/Total`)
+
+farms26_y$ShortName<-gsub("Middle", "MS", farms26_y$ShortName)
+  
+farms26_y$ShortName <- gsub('John Poole', 'Poole', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('John T Baker', 'Baker', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Roberto W Clemente', 'Clemente', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Dr Martin Luther King Jr.', 'King ', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Rosa M Parks', 'Rosa Parks', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Wm H Farquhar', 'Farquhar', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Benjamin Banneker', 'Banneker', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Francis Scott Key', 'Key', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('A Mario Loiederman', 'Loiederman', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Earle B Wood', 'Wood', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Julius West', 'West', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Robert Frost', 'Frost', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Herbert Hoover', 'Hoover', farms26_y$ShortName)
+farms26_y$ShortName <- gsub('Thomas W Pyle', 'Pyle', farms26_y$ShortName) 
+farms26_y$ShortName <- gsub('Silver Spring Intl', 'Silver Spring International', farms26_y$ShortName)
+
+
+```
+
+Bind '22 and '26 Data sets together
+
+```{r}
+
+allscores <- bind_rows(moco22, moco26)
+
+allfarms <-bind_rows(farms22_y, farms26_y)
+
+allfarms$Year <- as.numeric(allfarms$Year) #make sure these types match tableua was having issues
+allscores$Year <-as.numeric(allscores$Year)
+```
+
+Add 'shortname' column to allscores to match Shape files names
+
+```{r}
+
+
+allscores1 <- allscores |>
+  mutate(shortname = `School Name`) 
+
+allscores1$`shortname` <- gsub("Middle School", "MS", allscores1$`shortname`) #replace Middle School
+allscores1$`shortname` <- gsub("Middle", "MS", allscores1$`shortname`) # Replace just Middle
+
+# change (most) schools named after people to (mostly) surnames
+allscores1$shortname <- gsub('John H. Poole', 'Poole', allscores1$shortname)
+allscores1$shortname <- gsub('John Poole', 'Poole', allscores1$shortname)
+allscores1$shortname <- gsub('John T. Baker', 'Baker', allscores1$shortname)
+allscores1$shortname <- gsub('Roberto W. Clemente', 'Clemente', allscores1$shortname)
+allscores1$shortname <- gsub('Martin Luther King Jr.', 'King', allscores1$shortname)
+allscores1$shortname <- gsub('Rosa M. Parks', 'Rosa Parks', allscores1$shortname)
+allscores1$shortname <- gsub('William H. Farquhar', 'Farquhar', allscores1$shortname)
+allscores1$shortname <- gsub('Benjamin Banneker', 'Banneker', allscores1$shortname)
+allscores1$shortname <- gsub('Francis Scott Key', 'Key', allscores1$shortname)
+allscores1$shortname <- gsub('A. Mario Loiederman', 'Loiederman', allscores1$shortname)
+allscores1$shortname <- gsub('Earle B. Wood', 'Wood', allscores1$shortname)
+allscores1$shortname <- gsub('Julius West', 'West', allscores1$shortname)
+allscores1$shortname <- gsub('Robert Frost', 'Frost', allscores1$shortname)
+allscores1$shortname <- gsub('Herbert Hoover', 'Hoover', allscores1$shortname)
+allscores1$shortname <- gsub('Thomas W. Pyle', 'Pyle', allscores1$shortname)
+
+```
+
+remove the \<= from the "\<=5" in proficiency percentages, and turn all numbers into numeric
+
+Leave only Grade number in assessment (remove subject matter) -- State wasn't consistent between years
+
+```{r}
+allscores1$`Level 1 Pct` <- gsub("<=","", allscores1$`Level 1 Pct`)
+allscores1$`Level 4 Pct` <- gsub("<=","", allscores1$`Level 4 Pct`)
+
+allscores1[c("Tested Count", "Proficient Count", "Proficient Pct", "Level 1 Pct", "Level 2 Pct", "Level 3 Pct", "Level 4 Pct")] <- sapply(allscores1[c("Tested Count", "Proficient Count", "Proficient Pct", "Level 1 Pct", "Level 2 Pct", "Level 3 Pct", "Level 4 Pct")], as.numeric)
+
+allscores1$Assessment <- gsub("English/Language Arts Grade ", "0", allscores1$Assessment)
+allscores1$Assessment <- gsub("English Language Arts", "", allscores1$Assessment)
+
+
+
+```
+
+Rename shape file columns to actual words. Remove the redundent column.
+
+```{r}
+MS_shapes1 <- MS_shapes |>
+  select( -MS_csv_MS) |>
+  rename(
+    SchoolID = MS_csv_S_I,
+    SchoolNumber = MS_csv_SCH,
+    SchoolName = MS_csv_S_N,
+    Year = MS_csv_S_1) 
+```
+
+Join scores and shape files to make it easier in tableau
+
+```{r}
+MSshapes_scores <- left_join(allscores1, MS_shapes1, by=join_by("shortname" == "SchoolName"))
+
+```
+
+```{r}
+setwd("~/Schol Stuff/Montgomery College 2025/Data 205 Capstone/Data205FinalProject/processed data")
+
+write_sf(MSshapes_scores, "MSshapes_scores.shp")
+
+write_csv(allscores1, "mocoELA_22_26.csv")
+
+write_csv(allfarms, "mocoFARMS_22_26.csv")
+
+```
