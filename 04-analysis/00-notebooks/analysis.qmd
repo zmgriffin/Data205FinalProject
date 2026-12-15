@@ -1,0 +1,120 @@
+---
+title: "Analysis"
+format: html
+editor: visual
+---
+
+```{r warning = FALSE, message = FALSE}
+library(tidyverse)
+library(tidymodels)
+
+setwd("~/Schol Stuff/Montgomery College 2025/Data 205 Capstone/Data205FinalProject/processed data")
+
+scores <- read_csv("mocoELA_22_26.csv")
+farms <- read_csv("mocoFARMS_22_26.csv")
+```
+
+### Has Proficiency changed from '22 to '26? Difference of two means t-test (per grade level)
+
+```{r warning = FALSE, message = FALSE}
+#6th grade
+grade_6 <- scores |>
+  filter(Assessment == "06")
+
+#7th grade
+grade_7 <- scores |>
+  filter(Assessment == "07")
+
+#8th grade
+grade_8 <- scores |> 
+  filter(Assessment == "08") 
+
+```
+
+Conditions: 40 schools \> 30, and different students are taking the tests, so independent subjects.
+
+```{r}
+#6th grade
+t.test(grade_6$`Proficient Pct` ~ grade_6$Year)
+```
+
+```{r}
+# 7th grade
+t.test(grade_7$`Proficient Pct` ~ grade_7$Year)
+```
+
+```{r}
+# 8th grade
+t.test(grade_8$`Proficient Pct` ~ grade_8$Year)
+```
+
+### T-test of two means: prof percent of CEP vs non CEP in 2026
+
+```{r}
+# having issues merging the whole thing, so filtering out 2026 first and then merging
+scores26 <- scores |>
+  filter(Year == 2026)
+
+farms26 <- farms |>
+  filter(Year == 2026) |>
+  select(- Year) # so I only have one year column when merged 
+
+all26 <- left_join(scores26, farms26, by = join_by("shortname" == "ShortName")) 
+
+```
+
+```{r}
+t.test(all26$`Proficient Pct` ~ all26$CEP)
+```
+
+### ANOVA test: proficiency levels of cep and non cep schools
+
+convert Proficiency levels to long format
+
+```{r}
+proflevelslong <- all26 |>
+  pivot_longer(cols = c("Level 1 Pct", "Level 2 Pct", "Level 3 Pct", "Level 4 Pct"),
+               names_to = "prof_lev",
+               values_to = "percent")
+```
+
+```{r}
+summarytable <- proflevelslong |>
+  group_by(prof_lev) |>
+  summarize(mean_levl_pct = mean(percent), sd_levl_pct = sd(percent), median_levl_pct = median(percent)
+,count = n())
+
+summarytable
+
+```
+
+```{r}
+library(ggridges)
+proflevelslong |>
+  ggplot(aes(x = percent, y = prof_lev)) +
+  geom_density_ridges(aes(fill = prof_lev), alpha = 0.5) +
+  scale_fill_brewer(palette = "Accent")
+```
+
+ANOVA test not valid because distributions not similar. Running it anyway to see what it looks like:
+
+```{r}
+aov_proflevl <- aov(percent ~ prof_lev, data = proflevelslong)
+
+tidy(aov_proflevl)
+```
+
+### FARMS percent as predictor for overall proficiency?
+
+Does farms % as independent variable in simple regression account for changes in percent proficient?
+
+My tableau maps show it's an inverse relationship.
+
+```{r}
+fit1 <- lm(data = all26, `Proficient Pct` ~ FR_perc)
+summary(fit1)
+
+
+```
+
+
