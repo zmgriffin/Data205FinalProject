@@ -1,0 +1,5 @@
+MCAP ELA scores datsets,  SY26-Statewide-Detail-by-Agency (FARMS 2026), and FARMS_MS_20212022 from Maryland State Department of Education. Their website has changed and these datasets might be accessed differently now. I had to redownload the FARMS via thte WayBack Machine while the website was underconstruction. 2021-22 data was only available as part of a PDF, so I manually copied the MCPS middle school information into a csv file. 
+
+MS.zip contains the shapefiles for MCPS middle schools, from MCPS directly. 
+
+Library Services and library_physical_usage_counts are from DataMontgomery. Juvenile_Materials_20261020 is from MCPL, with thanks to Weihua, the the Performance Management and Data Analyst.
